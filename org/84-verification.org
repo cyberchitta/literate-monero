@@ -187,7 +187,7 @@ else
   check_fail "I2P service NOT running"
 fi
 
-# I2P SAM bridge (for monerod)
+# I2P SAM bridge
 if timeout 5 bash -c "echo -e 'HELLO VERSION\n' | nc 127.0.0.1 7656" 2>/dev/null | grep -q "HELLO REPLY"; then
   check_pass "I2P SAM bridge responding"
 else
@@ -226,6 +226,20 @@ if ps -o args= -C monerod 2>/dev/null | grep -q -- "tx-proxy i2p"; then
   check_pass "Monerod configured for I2P"
 else
   check_warn "Monerod missing I2P configuration"
+fi
+
+# Check that monerod has an outgoing I2P peer; without one it holds
+# transactions instead of broadcasting them. The SOCKS reply alone is 8 bytes,
+# so more than 100 received means a peer answered through the tunnel.
+I2P_PEERS=$(ss -OHtnip state established '( dport = :4447 )' 2>/dev/null |
+  awk '/"monerod"/ && match($0, /bytes_received:[0-9]+/) {
+         if (substr($0, RSTART + 15, RLENGTH - 15) + 0 > 100) n++
+       }
+       END { print n + 0 }') || I2P_PEERS=0
+if [ "$I2P_PEERS" -gt 0 ]; then
+  check_pass "Monerod has $I2P_PEERS outgoing I2P peer(s)"
+else
+  check_warn "Monerod has no outgoing I2P peers; transactions are held until it does (can take several minutes after a restart)"
 fi
 
 # Check anonymous-inbound

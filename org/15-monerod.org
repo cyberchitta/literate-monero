@@ -394,7 +394,7 @@ limit-rate-down={{ monerod_limit_rate_down }}
 # See: monerod.service.j2 template
 #
 # I2P configuration (command-line only):
-# - Transaction broadcast: --tx-proxy i2p,127.0.0.1:7656
+# - Transaction broadcast: --tx-proxy i2p,127.0.0.1:4447 (i2pd's SOCKS proxy)
 # - P2P inbound: --anonymous-inbound <i2p-address>,127.0.0.1:18085,128
 #
 # Block known spy nodes (MRL recommended)
@@ -496,6 +496,7 @@ check-updates=disabled
         mode: '0755'
         owner: root
         group: root
+      notify: restart monerod
       tags: [monerod, config]
 #+end_src
 
@@ -506,6 +507,11 @@ strict b32 format, and execs monerod with the address as a single quoted
 argument. This replaces a previous =/bin/sh -c '... $(cat ...) ...'= ExecStart,
 which substituted file contents straight into the command line (argument/flag
 injection if the file were ever tampered with).
+
+=--tx-proxy= takes a SOCKS proxy, so it points at i2pd's SOCKS port (4447), not
+its SAM bridge (7656). With the wrong port monerod still starts and syncs, but
+never gets an outgoing I2P peer, and holds every transaction submitted to it
+instead of broadcasting it. The system check looks for a working connection.
 
 #+begin_src bash :tangle ../configs/templates/monerod-launch.sh.j2
 #!/bin/bash
@@ -520,7 +526,7 @@ fi
 
 exec {{ monerod_install_dir }}/monerod \
   --config-file /etc/monerod.conf \
-  --tx-proxy i2p,127.0.0.1:7656 \
+  --tx-proxy i2p,127.0.0.1:4447 \
   --anonymous-inbound "${ADDR},127.0.0.1:18085,128" \
   --non-interactive
 #+end_src

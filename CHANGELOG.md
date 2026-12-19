@@ -32,6 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- Monerod sends transactions through i2pd's SOCKS port (4447); it was pointed at the SAM bridge (7656), so it never had an outgoing I2P peer and held transactions instead of broadcasting them. The system check now looks for a live I2P peer
 - Haveno release tags with a `v` prefix (upstream changed format at v1.10.0-reto)
 - Security audit fixes: sandbox secret overlays, Tor DNS for git/SSH proxies, ban-list signature check, restore-path whitelist, MSR access gating, pinned yay AUR commit, and a low-severity hardening batch
 - Playbook assembly uses only fragments that match a current org file
