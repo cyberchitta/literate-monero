@@ -272,6 +272,14 @@ if [ -n "$FEATHER_CURRENT" ]; then
     IFS='|' read -r FEATHER_STATUS FEATHER_LATEST FEATHER_URL <<< "$FEATHER_CHECK"
 fi
 
+# Check Trezor Suite
+TREZOR_CURRENT=$(get_current_version "trezor_suite")
+if [ -n "$TREZOR_CURRENT" ]; then
+    echo -e "${YELLOW}Checking Trezor Suite...${NC}"
+    TREZOR_CHECK=$(get_latest_release "trezor/trezor-suite" "$TREZOR_CURRENT")
+    IFS='|' read -r TREZOR_STATUS TREZOR_LATEST TREZOR_URL <<< "$TREZOR_CHECK"
+fi
+
 # Check Haveno (RetoSwap) - only if the exchange phase is enabled
 HAVENO_CURRENT=$(get_current_version "haveno")
 if [ -n "$HAVENO_CURRENT" ]; then
@@ -354,6 +362,18 @@ if [ -n "$FEATHER_CURRENT" ]; then
     fi
 fi
 
+# Trezor Suite
+if [ -n "$TREZOR_CURRENT" ]; then
+    if [ "$TREZOR_STATUS" = "available" ]; then
+        printf "%-15s %-20s ${GREEN}%-20s${NC} ${YELLOW}%-10s${NC}\n" "Trezor Suite" "$TREZOR_CURRENT" "$TREZOR_LATEST" "UPDATE"
+        echo "  Release: $TREZOR_URL"
+    elif [ "$TREZOR_STATUS" = "up-to-date" ]; then
+        printf "%-15s %-20s ${GREEN}%-20s${NC} ${GREEN}%-10s${NC}\n" "Trezor Suite" "$TREZOR_CURRENT" "$TREZOR_LATEST" "CURRENT"
+    else
+        printf "%-15s %-20s ${RED}%-20s${NC} ${RED}%-10s${NC}\n" "Trezor Suite" "$TREZOR_CURRENT" "unknown" "ERROR"
+    fi
+fi
+
 # Haveno (only shown when the exchange phase is configured)
 if [ -n "$HAVENO_CURRENT" ]; then
     if [ "$HAVENO_STATUS" = "available" ]; then
@@ -397,6 +417,7 @@ echo "  sudo update-monerod.sh   # Update Monerod"
 echo "  sudo update-p2pool.sh    # Update P2Pool"
 echo "  sudo update-xmrig.sh     # Update XMRig"
 echo "  sudo update-feather.sh   # Update Feather Wallet"
+echo "  sudo update-trezor.sh    # Update Trezor Suite"
 if [ -n "$HAVENO_CURRENT" ]; then
 echo "  sudo update-haveno.sh    # Update Haveno (RetoSwap)"
 fi
@@ -412,6 +433,7 @@ echo "  sudo rollback-monerod.sh  # Rollback Monerod"
 echo "  sudo rollback-p2pool.sh   # Rollback P2Pool"
 echo "  sudo rollback-xmrig.sh    # Rollback XMRig"
 echo "  sudo rollback-feather.sh  # Rollback Feather Wallet"
+echo "  sudo rollback-trezor.sh   # Rollback Trezor Suite"
 if [ -n "$HAVENO_CURRENT" ]; then
 echo "  sudo rollback-haveno.sh   # Rollback Haveno (RetoSwap)"
 fi
@@ -1198,6 +1220,158 @@ echo "  feather"
 echo ""
 echo "Rollback if needed:"
 echo "  sudo rollback-feather.sh"
+echo ""
+
+# Clean up backup config after successful update
+rm -f "$BACKUP_CONFIG"
+#+end_src
+
+** Update Trezor Suite Script
+
+Same as Feather's. Tags carry a =v= (=v26.12.1=); =config.yml= and the =/opt=
+directories use the bare version.
+
+#+begin_src bash :tangle ../configs/templates/update-trezor.sh.j2
+#!/bin/bash
+# Update Trezor Suite to the latest release
+# Safe atomic update (symlink switch) with automatic rollback on failure.
+# No systemd service: health is verified by AppImage/symlink presence.
+
+set -euo pipefail
+
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+NC='\033[0m'
+
+source /usr/local/lib/literate-monero/update-lib.sh
+
+
+# Check if running as root
+if [ "$EUID" -ne 0 ]; then
+    echo -e "${RED}Error: Must run as root${NC}"
+    exit 1
+fi
+
+if [ ! -e /opt/trezor ]; then
+    echo -e "${RED}Trezor Suite is not installed.${NC}"
+    echo "Install it first: ansible-playbook playbook.yml --tags wallet -K"
+    exit 1
+fi
+
+# Get current version
+CURRENT_VERSION=$(grep "^trezor_suite_version:" "$CONFIG_FILE" | awk '{print $2}' | tr -d '"')
+
+# Get latest version from GitHub
+echo -e "${BLUE}Checking for latest Trezor Suite release...${NC}"
+LATEST_VERSION=$(latest_release_tag "trezor/trezor-suite" || true)
+LATEST_VERSION="${LATEST_VERSION#v}"
+
+if [ -z "$LATEST_VERSION" ]; then
+    echo -e "${RED}Error: Could not determine latest version${NC}"
+    exit 1
+fi
+
+if ! valid_version "$LATEST_VERSION"; then
+    echo -e "${RED}Error: unexpected version string from GitHub: $LATEST_VERSION${NC}"
+    exit 1
+fi
+
+CURRENT_DIR="/opt/trezor-$CURRENT_VERSION"
+LATEST_DIR="/opt/trezor-$LATEST_VERSION"
+
+# Put /opt/trezor back on the outgoing version, if that has a versioned dir.
+restore_link() {
+    if [ -d "$CURRENT_DIR" ]; then
+        ln -sfnT "$CURRENT_DIR" /opt/trezor
+    fi
+}
+
+if ! version_newer "$LATEST_VERSION" "$CURRENT_VERSION"; then
+    echo -e "${GREEN}Already up to date: $CURRENT_VERSION (latest release: $LATEST_VERSION)${NC}"
+    exit 0
+fi
+
+echo ""
+echo -e "${YELLOW}Update Available:${NC}"
+echo "  Current: $CURRENT_VERSION"
+echo "  Latest:  $LATEST_VERSION"
+echo ""
+echo -e "${YELLOW}WARNING: Close Trezor Suite first, and have your recovery seed at hand:${NC}"
+echo -e "${YELLOW}the app may offer a device firmware update afterwards.${NC}"
+echo ""
+read -p "Proceed with update? (y/N) " -n 1 -r
+echo
+if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+    echo "Update cancelled"
+    exit 0
+fi
+
+echo ""
+echo -e "${BLUE}=== Starting Trezor Suite Update ===${NC}"
+
+# Record the outgoing release so rollback-trezor.sh can restore its config
+record_release "trezor-$CURRENT_VERSION" trezor_suite_version
+
+# Backup current config
+echo "Backing up config.yml..."
+backup_config
+
+# Update version in config.yml
+echo "Updating config.yml to $LATEST_VERSION..."
+set_config trezor_suite_version "$LATEST_VERSION"
+
+# Re-tangle org files
+echo "Re-tangling org files..."
+if ! retangle; then
+    echo -e "${RED}✗ Re-tangling failed${NC}"
+    restore_config
+    exit 1
+fi
+
+# Run Ansible to download + verify + install the new AppImage
+echo "Running Ansible playbook (downloads + verifies the new AppImage)..."
+cd "$REPO_DIR/ansible"
+if ansible-playbook playbook.yml --tags trezor -v; then
+    echo -e "${GREEN}✓ Ansible playbook completed successfully${NC}"
+else
+    echo -e "${RED}✗ Ansible playbook failed${NC}"
+    echo "Rolling back to $CURRENT_VERSION..."
+    restore_config
+    restore_link
+    exit 1
+fi
+
+# No service to check: verify the symlink points at the new versioned dir and
+# a verified AppImage is present and executable.
+echo "Verifying installation..."
+if [ "$(readlink -f /opt/trezor)" = "$LATEST_DIR" ] \
+   && [ -x /opt/trezor/trezor-suite.AppImage ]; then
+    echo -e "${GREEN}✓ Trezor Suite ${LATEST_VERSION} installed and verified${NC}"
+else
+    echo -e "${RED}✗ Trezor Suite AppImage/symlink not in place after update${NC}"
+    echo "Rolling back to $CURRENT_VERSION..."
+    restore_config
+    restore_link
+    exit 1
+fi
+
+echo ""
+echo -e "${GREEN}=== Trezor Suite Update Complete ===${NC}"
+echo "  Updated: $CURRENT_VERSION → $LATEST_VERSION"
+if [ -d "$CURRENT_DIR" ]; then
+    echo "  Old version kept at: $CURRENT_DIR"
+elif [ -d /opt/trezor-unversioned ]; then
+    echo "  Old version kept at: /opt/trezor-unversioned (not signature-checked)"
+fi
+echo "  Current version at: /opt/trezor → $LATEST_DIR"
+echo ""
+echo "Launch:"
+echo "  trezor-suite"
+echo ""
+echo "Rollback if needed:"
+echo "  sudo rollback-trezor.sh"
 echo ""
 
 # Clean up backup config after successful update
@@ -2038,6 +2212,108 @@ echo "  feather"
 echo ""
 #+end_src
 
+** Rollback Trezor Suite Script
+
+#+begin_src bash :tangle ../configs/templates/rollback-trezor.sh.j2
+#!/bin/bash
+# Rollback Trezor Suite to a previous version
+# No systemd service: this just repoints /opt/trezor to an older versioned dir.
+
+set -euo pipefail
+
+source /usr/local/lib/literate-monero/update-lib.sh
+
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+NC='\033[0m'
+
+# Check if running as root
+if [ "$EUID" -ne 0 ]; then
+    echo -e "${RED}Error: Must run as root${NC}"
+    exit 1
+fi
+
+echo -e "${BLUE}=== Trezor Suite Rollback ===${NC}"
+echo ""
+
+if [ -d /opt/trezor ] && [ ! -L /opt/trezor ]; then
+    echo -e "${RED}/opt/trezor is a plain directory, not a versioned install.${NC}"
+    echo "Run update-trezor.sh first."
+    exit 1
+fi
+
+# List available versions
+echo "Available Trezor Suite versions:"
+VERSIONS=()
+INDEX=1
+for dir in /opt/trezor-[0-9]*; do
+    if [ -d "$dir" ]; then
+        VERSION=$(basename "$dir" | sed 's/trezor-//')
+        VERSIONS+=("$VERSION")
+
+        # Check if this is current version
+        CURRENT=$(readlink -f /opt/trezor 2>/dev/null | xargs basename 2>/dev/null | sed 's/trezor-//')
+        if [ "$VERSION" = "$CURRENT" ]; then
+            echo "  $INDEX) $VERSION ${GREEN}(current)${NC}"
+        else
+            echo "  $INDEX) $VERSION"
+        fi
+        ((INDEX++))
+    fi
+done
+
+if [ {% raw %}${#VERSIONS[@]}{% endraw %} -eq 0 ]; then
+    echo -e "${RED}No Trezor Suite versions found in /opt${NC}"
+    exit 1
+fi
+
+echo ""
+echo -e "${YELLOW}Close Trezor Suite first.${NC}"
+read -p "Select version to rollback to (1-{% raw %}${#VERSIONS[@]}{% endraw %}): " SELECTION
+
+if ! [[ "$SELECTION" =~ ^[0-9]+$ ]] || [ "$SELECTION" -lt 1 ] || [ "$SELECTION" -gt {% raw %}${#VERSIONS[@]}{% endraw %} ]; then
+    echo -e "${RED}Invalid selection${NC}"
+    exit 1
+fi
+
+TARGET_VERSION="${VERSIONS[$((SELECTION-1))]}"
+
+echo ""
+echo -e "${YELLOW}Rolling back to: $TARGET_VERSION${NC}"
+read -p "Proceed? (y/N) " -n 1 -r
+echo
+if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+    echo "Rollback cancelled"
+    exit 0
+fi
+
+# Point config.yml at the target too, or the next playbook run re-upgrades
+rollback_config "${CURRENT:+trezor-$CURRENT}" "trezor-${TARGET_VERSION}" trezor_suite_version
+
+# Repoint symlink (no service to stop/start)
+echo "Updating symlink..."
+rm -f /opt/trezor
+ln -s "/opt/trezor-${TARGET_VERSION}" /opt/trezor
+
+# Verify an AppImage is present under the target
+if ls /opt/trezor/*.AppImage >/dev/null 2>&1; then
+    echo -e "${GREEN}✓ Trezor Suite now linked to: $TARGET_VERSION${NC}"
+else
+    echo -e "${RED}✗ No AppImage found under /opt/trezor-${TARGET_VERSION}${NC}"
+    exit 1
+fi
+
+echo ""
+echo -e "${GREEN}=== Rollback Complete ===${NC}"
+echo "  Trezor Suite now at: $TARGET_VERSION"
+echo ""
+echo "Launch:"
+echo "  trezor-suite"
+echo ""
+#+end_src
+
 ** Rollback cast Script
 
 #+begin_src bash :tangle ../configs/templates/rollback-cast.sh.j2
@@ -2164,6 +2440,7 @@ echo ""
         - update-p2pool.sh
         - update-xmrig.sh
         - update-feather.sh
+        - update-trezor.sh
         - update-haveno.sh
         - update-cast.sh
         - update-rabby.sh
@@ -2171,6 +2448,7 @@ echo ""
         - rollback-p2pool.sh
         - rollback-xmrig.sh
         - rollback-feather.sh
+        - rollback-trezor.sh
         - rollback-haveno.sh
         - rollback-cast.sh
       tags: [updates, scripts]
@@ -2217,6 +2495,7 @@ echo ""
           - "  sudo update-p2pool.sh        # Update P2Pool"
           - "  sudo update-xmrig.sh         # Update XMRig"
           - "  sudo update-feather.sh       # Update Feather Wallet"
+          - "  sudo update-trezor.sh        # Update Trezor Suite"
           - "  sudo update-haveno.sh        # Update Haveno (RetoSwap, if enabled)"
           - "  sudo update-cast.sh          # Update cast (Foundry, if enabled)"
           - "  sudo update-rabby.sh         # Update Rabby (dapp fallback, if enabled)"
@@ -2226,6 +2505,7 @@ echo ""
           - "  sudo rollback-p2pool.sh      # Rollback P2Pool"
           - "  sudo rollback-xmrig.sh       # Rollback XMRig"
           - "  sudo rollback-feather.sh     # Rollback Feather Wallet"
+          - "  sudo rollback-trezor.sh      # Rollback Trezor Suite"
           - "  sudo rollback-haveno.sh      # Rollback Haveno (RetoSwap, if enabled)"
           - "  sudo rollback-cast.sh        # Rollback cast (Foundry, if enabled)"
           - ""

@@ -225,7 +225,11 @@ See Appendix G: Trezor Hardware Wallet Limitations for setup and workarounds.
 
 Trezor Suite releases ship a detached =.AppImage.asc= signature made
 with the SatoshiLabs 2021 signing key pinned in
-=keys/satoshilabs-2021-signing-key.asc= (see =keys/README.md=).
+=keys/satoshilabs-2021-signing-key.asc= (see =keys/README.md=). Installs are
+versioned like Feather's: =/opt/trezor-<version>=, with =/opt/trezor= pointing at
+the current one. Update with =sudo update-trezor.sh=, go back with
+=sudo rollback-trezor.sh=. The files belong to root, so the app cannot replace
+itself: use the script, not the app's own update prompt.
 
 #+begin_src yaml :tangle ../ansible/fragments/17-wallet.yml
     - name: Copy pinned Trezor release-signing key (SatoshiLabs)
@@ -243,33 +247,22 @@ with the SatoshiLabs 2021 signing key pinned in
       changed_when: "'imported: 1' in trezor_key_import.stderr"
       tags: [wallet, trezor]
 
-    - name: Check if Trezor Suite is installed
+    - name: Check if this Trezor Suite version is installed
       stat:
-        path: /opt/trezor/trezor-suite
-      register: trezor_suite_installed
-      tags: [wallet, trezor]
-
-    - name: Create Trezor installation directory
-      file:
-        path: /opt/trezor
-        state: directory
-        owner: "{{ dev_user }}"
-        group: "{{ dev_user }}"
-        mode: '0755'
-      when: not trezor_suite_installed.stat.exists
+        path: "{{ trezor_versioned_dir }}/trezor-suite.AppImage"
+      register: trezor_version_exists
       tags: [wallet, trezor]
 
     - name: Download Trezor Suite AppImage
       command:
         argv:
           - /usr/local/bin/tor-fetch
-          - "--mode=0755"
-          - "--owner={{ dev_user }}:{{ dev_user }}"
-          - "https://github.com/trezor/trezor-suite/releases/download/v{{ trezor_suite_version }}/Trezor-Suite-{{ trezor_suite_version }}-linux-x86_64.AppImage"
-          - /opt/trezor/trezor-suite.AppImage
-      changed_when: trezor_suite_download.stdout | default('') == 'changed'
-      when: not trezor_suite_installed.stat.exists
-      register: trezor_suite_download
+          - "--mode=0644"
+          - "{{ trezor_release_url }}"
+          - /tmp/trezor-suite.AppImage
+      changed_when: trezor_download.stdout | default('') == 'changed'
+      when: not trezor_version_exists.stat.exists
+      register: trezor_download
       tags: [wallet, trezor]
 
     - name: Download Trezor Suite signature
@@ -277,42 +270,80 @@ with the SatoshiLabs 2021 signing key pinned in
         argv:
           - /usr/local/bin/tor-fetch
           - "--mode=0644"
-          - "https://github.com/trezor/trezor-suite/releases/download/v{{ trezor_suite_version }}/Trezor-Suite-{{ trezor_suite_version }}-linux-x86_64.AppImage.asc"
+          - "{{ trezor_release_url }}.asc"
           - /tmp/trezor-suite.AppImage.asc
       register: tor_fetch_result
       changed_when: tor_fetch_result.stdout | default('') == 'changed'
-      when: not trezor_suite_installed.stat.exists
+      when: not trezor_version_exists.stat.exists
       tags: [wallet, trezor]
 
     - name: Verify Trezor Suite AppImage signature
-      command: gpg --homedir {{ gpg_verify_home }} --verify /tmp/trezor-suite.AppImage.asc /opt/trezor/trezor-suite.AppImage
+      command: gpg --homedir {{ gpg_verify_home }} --verify /tmp/trezor-suite.AppImage.asc /tmp/trezor-suite.AppImage
       changed_when: false
-      when: not trezor_suite_installed.stat.exists
+      when: not trezor_version_exists.stat.exists
       tags: [wallet, trezor]
 
-    - name: Clean up Trezor signature file
+    - name: Create versioned Trezor Suite directory
       file:
-        path: /tmp/trezor-suite.AppImage.asc
+        path: "{{ trezor_versioned_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+      tags: [wallet, trezor]
+
+    - name: Install verified Trezor Suite AppImage
+      copy:
+        src: /tmp/trezor-suite.AppImage
+        dest: "{{ trezor_versioned_dir }}/trezor-suite.AppImage"
+        remote_src: yes
+        owner: root
+        group: root
+        mode: '0755'
+      when: not trezor_version_exists.stat.exists
+      tags: [wallet, trezor]
+
+    - name: Clean up Trezor Suite download files
+      file:
+        path: "{{ item }}"
         state: absent
-      when: not trezor_suite_installed.stat.exists
+      loop:
+        - /tmp/trezor-suite.AppImage
+        - /tmp/trezor-suite.AppImage.asc
+      when: not trezor_version_exists.stat.exists
       tags: [wallet, trezor]
 
-    - name: Create Trezor Suite symlink
+    # Before versioned installs, /opt/trezor was a plain directory. Move it
+    # aside, only now that its verified replacement is in place.
+    - name: Check for an unversioned Trezor Suite install
+      stat:
+        path: "{{ trezor_install_dir }}"
+      register: trezor_old_install
+      tags: [wallet, trezor]
+
+    - name: Move an unversioned Trezor Suite install aside
+      command:
+        argv:
+          - mv
+          - -T
+          - "{{ trezor_install_dir }}"
+          - "{{ trezor_install_dir }}-unversioned"
+      when: trezor_old_install.stat.isdir | default(false)
+      tags: [wallet, trezor]
+
+    - name: Update Trezor Suite symlink to current version
       file:
-        src: /opt/trezor/trezor-suite.AppImage
-        dest: /opt/trezor/trezor-suite
+        src: "{{ trezor_versioned_dir }}"
+        dest: "{{ trezor_install_dir }}"
         state: link
-        owner: "{{ dev_user }}"
-        group: "{{ dev_user }}"
-      when: not trezor_suite_installed.stat.exists
+        force: yes
       tags: [wallet, trezor]
 
     - name: Create Trezor Suite launcher script
       copy:
         content: |
           #!/bin/bash
-          cd /opt/trezor
-          ./trezor-suite "$@"
+          exec {{ trezor_install_dir }}/trezor-suite.AppImage "$@"
         dest: /usr/local/bin/trezor-suite
         mode: '0755'
       tags: [wallet, trezor]
@@ -352,10 +383,9 @@ with the SatoshiLabs 2021 signing key pinned in
       tags: [wallet, trezor]
 
     - name: Verify Trezor Suite installation
-      command: /opt/trezor/trezor-suite --version
-      register: trezor_version_check
-      changed_when: false
-      failed_when: false
+      stat:
+        path: "{{ trezor_install_dir }}/trezor-suite.AppImage"
+      register: trezor_binary
       tags: [wallet, trezor, verify]
 #+end_src
 
@@ -418,7 +448,7 @@ with the SatoshiLabs 2021 signing key pinned in
           - "  monero-wallet-cli: /usr/local/bin/monero-wallet-cli"
           - "  monero-wallet-rpc: /usr/local/bin/monero-wallet-rpc"
           - "  Feather Wallet: {% if feather_binary.stat.exists %}Installed (launch: feather){% else %}Not available{% endif %}"
-          - "  Trezor Suite: {% if trezor_version_check.rc == 0 %}Installed (launch: trezor-suite){% else %}Not installed (skip with --skip-tags trezor){% endif %}"
+          - "  Trezor Suite: {% if trezor_binary.stat.exists %}Installed (launch: trezor-suite){% else %}Not installed (skip with --skip-tags trezor){% endif %}"
           - ""
           - "Wallet directory: /home/{{ dev_user }}/.bitmonero"
           - "Monerod RPC: http://127.0.0.1:{{ monerod_rpc_port }}"

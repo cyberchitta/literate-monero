@@ -39,7 +39,7 @@ xmrig_commit: "753859caea40cd645eacb9049cf94a8104d63f43"
 # only verify the current version.
 tor_browser_version: "15.0.15"
 feather_version: "2.9.1"
-trezor_suite_version: "24.11.2"
+trezor_suite_version: "26.12.1"
 
 # ----------------------------------------------------------------------------
 # Required Configuration
