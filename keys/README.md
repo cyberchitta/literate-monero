@@ -90,6 +90,22 @@ workflow at tag `v1.7.1`. `cosign` itself is the official Arch `extra/cosign`
 package. If the workflow path or issuer ever changes upstream, treat it as an
 incident (as with the GPG keys above) before updating the pinned identity.
 
+`sigstore-trusted-root.json` is Sigstore's own root: the certificate authority
+and transparency-log keys that the release signature chains to. cosign normally
+downloads it on each run; pinning it keeps the check offline.
+
+Provenance (2026-12-19): SHA-256
+`6494e21ea73fa7ee769f85f57d5a3e6a08725eae1e38c755fc3517c9e6bc0b66`. Taken from
+Sigstore's signed metadata (`tuf-repo-cdn.sigstore.dev`), which the box's
+`cosign initialize` verified up from the root key built into it. Identical to
+`targets/trusted_root.json` in `sigstore/root-signing` on GitHub. With it,
+cosign accepts `foundry_v1.11.0_linux_amd64.tar.gz` and rejects the same file
+under another tag.
+
+Sigstore changes this file now and then. A new Foundry release signed with keys
+it lacks fails closed ("failed to verify"); fetch and check a new copy the same
+way, never by dropping `--trusted-root`.
+
 ## Non-GPG trust anchor: Rabby extension (pinned SHA-256)
 
 The `interop` phase also installs the **Rabby** browser extension (dapp-UI

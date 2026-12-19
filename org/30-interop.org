@@ -54,7 +54,8 @@ and checks a signed hashes manifest. *Foundry publishes no GPG key.* Its
 first-party signature chain is *Sigstore / cosign*: each versioned release ships
 =foundry_<ver>_linux_amd64.sigstore.json=, a keyless signature produced by the
 release GitHub Actions workflow and verifiable *offline* against a *pinned
-certificate identity* (the workflow path + the exact tag). We therefore verify
+certificate identity* (the workflow path + the exact tag) and Sigstore's own
+root, pinned in =keys/sigstore-trusted-root.json=. We therefore verify
 the SHA-256, then =cosign verify-blob= against that pinned identity, failing
 closed on any mismatch. The pinned identity is recorded in =keys/README.md=
 alongside the GPG fingerprints — it is the same kind of trust anchor, just a
@@ -249,14 +250,19 @@ a partially-downloaded or tampered file.
     # THIS exact tag. Pinning --certificate-identity to that SAN (not a loose
     # regexp) means a binary signed by any other workflow/tag/repo fails closed.
     # The signature is over the .tar.gz, so we verify the archive, then extract.
+    # --trusted-root keeps cosign offline. Without it cosign fetches Sigstore's
+    # root from a server that refuses most Tor exits. The proxy is a backstop:
+    # if cosign ever does go online, it goes through Tor.
     - name: Verify Foundry archive Sigstore signature (cosign)
       command: >
         cosign verify-blob
+        --trusted-root {{ (playbook_dir + '/../keys/sigstore-trusted-root.json') | quote }}
         --bundle /tmp/foundry.sigstore.json
         --certificate-identity {{ foundry_cosign_identity }}
         --certificate-oidc-issuer {{ foundry_cosign_issuer }}
         /tmp/foundry.tar.gz
-      environment: "{{ tor_download_env }}"  # cosign may fetch its trust root
+      environment:
+        https_proxy: "socks5h://127.0.0.1:{{ tor_socks_port }}"
       changed_when: false
       when:
         - cast_enabled | bool

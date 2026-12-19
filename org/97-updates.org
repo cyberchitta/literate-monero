@@ -71,7 +71,14 @@ as_owner() {
 
 # valid_version TAG: a plain release version, safe to write into config.yml.
 valid_version() {
-    [[ "$1" =~ ^v?[0-9]+(\.[0-9]+)+(-reto)?$ ]]
+    [[ "$1" =~ ^v?[0-9]+(\.[0-9]+)+(-reto(-release)?)?$ ]]
+}
+
+# haveno_release TAG: the bare release an /opt/haveno-* dir is named by, the
+# same as haveno_release in group_vars (v1.14.0-reto-release -> 1.14.0-reto).
+haveno_release() {
+    local release="${1#v}"
+    echo "${release%-release}"
 }
 
 # version_newer CANDIDATE CURRENT: true only if CANDIDATE sorts after CURRENT.
@@ -916,8 +923,8 @@ fi
 CURRENT_VERSION=$(grep "^haveno_version:" "$CONFIG_FILE" | awk '{print $2}' | tr -d '"')
 
 # Get latest version from GitHub. Reto tags changed format upstream
-# (1.6.0-reto, then v1.10.0-reto); config.yml keeps the tag as published,
-# while /opt dirs are named by the bare release (no "v").
+# (1.6.0-reto, v1.10.0-reto, v1.14.0-reto-release); config.yml keeps the tag as
+# published, while /opt dirs are named by the bare release (see haveno_release).
 echo -e "${BLUE}Checking for latest Haveno (RetoSwap) release...${NC}"
 LATEST_VERSION=$(latest_release_tag "retoaccess1/haveno-reto" || true)
 
@@ -931,8 +938,8 @@ if ! valid_version "$LATEST_VERSION"; then
     exit 1
 fi
 
-CURRENT_DIR="/opt/haveno-${CURRENT_VERSION#v}"
-LATEST_DIR="/opt/haveno-${LATEST_VERSION#v}"
+CURRENT_DIR="/opt/haveno-$(haveno_release "$CURRENT_VERSION")"
+LATEST_DIR="/opt/haveno-$(haveno_release "$LATEST_VERSION")"
 
 if ! version_newer "$LATEST_VERSION" "$CURRENT_VERSION"; then
     echo -e "${GREEN}Already up to date: $CURRENT_VERSION (latest release: $LATEST_VERSION)${NC}"
@@ -958,7 +965,7 @@ echo ""
 echo -e "${BLUE}=== Starting Haveno Update ===${NC}"
 
 # Record the outgoing release so rollback-haveno.sh can restore its config
-record_release "haveno-${CURRENT_VERSION#v}" haveno_version
+record_release "haveno-$(haveno_release "$CURRENT_VERSION")" haveno_version
 
 # Backup current config
 echo "Backing up config.yml..."

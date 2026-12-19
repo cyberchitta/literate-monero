@@ -134,11 +134,11 @@ mining_msr_access: false
 haveno_enabled: false
 
 # RetoSwap release tag, exactly as published (older tags have no "v" prefix,
-# e.g. 1.6.0-reto; newer ones do, e.g. v1.10.0-reto). Asset names and the
+# e.g. 1.6.0-reto; newer ones do, e.g. v1.14.0-reto-release). Asset names and the
 # install dir are derived automatically. PIN >= 1.6.0-reto: that release fixes the 2026-05 trade-
 # protocol exploit (peer-identity verification). The signed AppImage is
 # verified against keys/retoswap.asc before install.
-haveno_version: "1.6.0-reto"
+haveno_version: "v1.14.0-reto-release"
 
 # Asset/rail (USDT on the TRON rail) are chosen at trade time in the GUI, so
 # there is no config var for them. NOTE: the Haveno trade wallet holds HOT,
