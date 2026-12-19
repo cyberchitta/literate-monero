@@ -445,21 +445,26 @@ the key pinned in =keys/schernykh.asc= (see =keys/README.md=).
       tags: [mining, p2pool]
 
     - name: Download P2Pool
-      get_url:
-        url: "https://github.com/SChernykh/p2pool/releases/download/{{ p2pool_version }}/p2pool-{{ p2pool_version }}-linux-x64.tar.gz"
-        dest: /tmp/p2pool.tar.gz
-        mode: '0644'
-      environment: "{{ tor_download_env }}"
+      command:
+        argv:
+          - /usr/local/bin/tor-fetch
+          - "--mode=0644"
+          - "https://github.com/SChernykh/p2pool/releases/download/{{ p2pool_version }}/p2pool-{{ p2pool_version }}-linux-x64.tar.gz"
+          - /tmp/p2pool.tar.gz
+      changed_when: p2pool_download.stdout | default('') == 'changed'
       when: not p2pool_version_exists.stat.exists
       register: p2pool_download
       tags: [mining, p2pool]
 
     - name: Download P2Pool signed checksums
-      get_url:
-        url: "https://github.com/SChernykh/p2pool/releases/download/{{ p2pool_version }}/sha256sums.txt.asc"
-        dest: /tmp/p2pool-sha256sums.txt.asc
-        mode: '0644'
-      environment: "{{ tor_download_env }}"
+      command:
+        argv:
+          - /usr/local/bin/tor-fetch
+          - "--mode=0644"
+          - "https://github.com/SChernykh/p2pool/releases/download/{{ p2pool_version }}/sha256sums.txt.asc"
+          - /tmp/p2pool-sha256sums.txt.asc
+      register: tor_fetch_result
+      changed_when: tor_fetch_result.stdout | default('') == 'changed'
       when: not p2pool_version_exists.stat.exists
       tags: [mining, p2pool]
 

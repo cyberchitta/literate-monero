@@ -22,7 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - **Updates go through Tor**: version checks, downloads and the weekly check no longer touch clearnet, with no clearnet fallback
 - **Update scripts**: keep the checkout and `config.yml` owned by its user, refuse malformed version strings, and never install a "latest" release that sorts below the current pin
-- **Playbook downloads go through Tor**: every `get_url` task and the ban-list update, with no clearnet fallback. Deploy the privacy phase first, since it opens Tor's HTTP tunnel port. System packages (pacman) and `bootstrap.sh` still use clearnet
+- **Playbook downloads go through Tor**: every release download and the ban-list update, with no clearnet fallback. A download that stays slow is dropped and resumed on a new Tor path (`tor-fetch`). Deploy the privacy phase first, since it installs that script and opens Tor's HTTP tunnel port for cosign. System packages (pacman) and `bootstrap.sh` still use clearnet
 - **XMRig** is built from a pinned, verified commit cloned over Tor, and every mining run re-checks the checkout against the pin
 - **Monerod** runs as a dedicated `monero` user
 - **Backups** are encrypted with age; plaintext archives are refused

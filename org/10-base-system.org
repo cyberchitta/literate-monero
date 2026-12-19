@@ -26,9 +26,6 @@ All phases append to the same playbook. This starts the main play.
   vars_files:
     - group_vars/all.yml
     - ../config.yml
-  module_defaults:
-    get_url:
-      timeout: 60  # downloads go through Tor; the default 10s is too short
 
   tasks:
 #+end_src

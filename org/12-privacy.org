@@ -49,7 +49,7 @@ Tor Browser version is configurable in config.yml. Check https://www.torproject.
 SOCKSPort {{ tor_socks_port }}
 SOCKSPolicy accept 127.0.0.1
 
-# HTTP CONNECT proxy for the playbook's downloads (get_url cannot use SOCKS)
+# HTTP CONNECT proxy for programs that cannot use SOCKS (cosign)
 HTTPTunnelPort 127.0.0.1:{{ tor_http_tunnel_port }}
 
 # DNS
@@ -152,7 +152,7 @@ ExitPolicyRejectPrivate 1
 *** Wait for Tor
 
 Every download in this playbook, starting with Tor Browser below, goes through
-Tor's HTTP tunnel. A changed =torrc= would normally restart Tor only at the end
+Tor. A changed =torrc= would normally restart Tor only at the end
 of the run, so restart it now, then wait until it has built a circuit.
 
 #+begin_src yaml :tangle ../ansible/fragments/12-privacy.yml
@@ -170,6 +170,125 @@ of the run, so restart it now, then wait until it has built a circuit.
       retries: 12
       delay: 10
       changed_when: false
+      tags: [privacy, tor]
+#+end_src
+
+*** Download Script
+
+Tor picks a random path for each download, and some paths are very slow.
+Ansible's =get_url= stays on whatever path it gets, so the playbook downloads
+with this script instead. It drops a transfer that stays slow, and resumes it on
+a new path. The last attempt has no speed limit, so a slow network still
+finishes. It never falls back to clearnet, and it does not replace the signature
+checks that follow each download.
+
+#+begin_src bash :tangle ../configs/templates/tor-fetch.sh.j2
+#!/bin/bash
+# tor-fetch [--mode=M] [--owner=U:G] [--sha256=HASH] URL DEST
+# Download URL to DEST over Tor. Prints "changed" or "unchanged".
+# Progress goes to the journal: journalctl -t tor-fetch -f
+
+set -euo pipefail
+
+ATTEMPTS=8
+MIN_SPEED=51200 # bytes/s; a transfer below this for SLOW_SECONDS is dropped
+SLOW_SECONDS=30
+MODE=0644
+OWNER=root:root
+SHA256=""
+
+while [[ "${1:-}" == --* ]]; do
+  case "$1" in
+    --mode=*) MODE="${1#*=}" ;;
+    --owner=*) OWNER="${1#*=}" ;;
+    --sha256=*)
+      SHA256="${1#*=}"
+      if ! [[ "$SHA256" =~ ^[a-f0-9]{64}$ ]]; then
+        echo "tor-fetch: invalid --sha256 value" >&2
+        exit 2
+      fi
+      ;;
+    *)
+      echo "tor-fetch: unknown option $1" >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
+if [ $# -ne 2 ]; then
+  echo "usage: tor-fetch [--mode=M] [--owner=U:G] [--sha256=HASH] URL DEST" >&2
+  exit 2
+fi
+URL="$1"
+DEST="$2"
+
+say() {
+  echo "tor-fetch: $*" >&2
+  logger -t tor-fetch -- "$*" || true
+}
+
+TMP_DIR=$(mktemp -d -p /var/tmp tor-fetch.XXXXXX)
+trap 'rm -rf "$TMP_DIR"' EXIT
+PART="$TMP_DIR/part"
+
+# fetch ATTEMPT: one try, resuming what earlier ones got. Tor gives each proxy
+# user name its own path, so a new name means a new path.
+fetch() {
+  local limit=(--speed-limit "$MIN_SPEED" --speed-time "$SLOW_SECONDS")
+  [ "$1" -lt "$ATTEMPTS" ] || limit=()
+  curl -fsSL --proto '=https' --connect-timeout 60 "${limit[@]}" \
+    --proxy "socks5h://fetch-$$-$RANDOM-$1:x@127.0.0.1:{{ tor_socks_port }}" \
+    -C - -o "$PART" -w '%{http_code}' "$URL"
+}
+
+done=no
+for ((i = 1; i <= ATTEMPTS; i++)); do
+  say "attempt $i/$ATTEMPTS: $URL"
+  rc=0
+  code=$(fetch "$i") || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    done=yes
+    break
+  fi
+  got=$(stat -c %s "$PART" 2>/dev/null || echo 0)
+  say "attempt $i failed (curl $rc, HTTP ${code:-none}), $got bytes so far"
+  case "$code" in
+    404 | 410) break ;; # not there; another path will not help
+  esac
+  # 33: the server cannot resume. 416: what we have does not fit its file.
+  if [ "$rc" -eq 33 ] || [ "$code" = 416 ]; then rm -f "$PART"; fi
+  sleep 2
+done
+if [ "$done" = no ]; then
+  say "giving up on $URL"
+  exit 1
+fi
+
+[ -e "$PART" ] || : >"$PART" # curl writes no file for an empty response
+if [ -n "$SHA256" ] && ! echo "$SHA256  $PART" | sha256sum --check --status; then
+  say "SHA-256 mismatch for $URL; nothing installed"
+  exit 1
+fi
+say "done: $(stat -c %s "$PART") bytes for $DEST"
+
+if [ -f "$DEST" ] && cmp -s "$PART" "$DEST"; then
+  chown "$OWNER" "$DEST"
+  chmod "$MODE" "$DEST"
+  echo unchanged
+else
+  install -o "${OWNER%%:*}" -g "${OWNER##*:}" -m "$MODE" "$PART" "$DEST"
+  echo changed
+fi
+#+end_src
+
+#+begin_src yaml :tangle ../ansible/fragments/12-privacy.yml
+    - name: Deploy Tor download script
+      template:
+        src: ../configs/templates/tor-fetch.sh.j2
+        dest: /usr/local/bin/tor-fetch
+        mode: '0755'
+        owner: root
+        group: root
       tags: [privacy, tor]
 #+end_src
 
@@ -415,20 +534,26 @@ same keyring and rely on this phase having created it.
       tags: [privacy, browser]
 
     - name: Download Tor Browser checksums
-      get_url:
-        url: "https://dist.torproject.org/torbrowser/{{ tor_browser_version }}/sha256sums-signed-build.txt"
-        dest: /tmp/tor-browser-checksums.txt
-        mode: '0644'
-      environment: "{{ tor_download_env }}"
+      command:
+        argv:
+          - /usr/local/bin/tor-fetch
+          - "--mode=0644"
+          - "https://dist.torproject.org/torbrowser/{{ tor_browser_version }}/sha256sums-signed-build.txt"
+          - /tmp/tor-browser-checksums.txt
+      register: tor_fetch_result
+      changed_when: tor_fetch_result.stdout | default('') == 'changed'
       when: not tor_browser_check.stat.exists
       tags: [privacy, browser]
 
     - name: Download Tor Browser checksums signature
-      get_url:
-        url: "https://dist.torproject.org/torbrowser/{{ tor_browser_version }}/sha256sums-signed-build.txt.asc"
-        dest: /tmp/tor-browser-checksums.txt.asc
-        mode: '0644'
-      environment: "{{ tor_download_env }}"
+      command:
+        argv:
+          - /usr/local/bin/tor-fetch
+          - "--mode=0644"
+          - "https://dist.torproject.org/torbrowser/{{ tor_browser_version }}/sha256sums-signed-build.txt.asc"
+          - /tmp/tor-browser-checksums.txt.asc
+      register: tor_fetch_result
+      changed_when: tor_fetch_result.stdout | default('') == 'changed'
       when: not tor_browser_check.stat.exists
       tags: [privacy, browser]
 
@@ -459,12 +584,14 @@ same keyring and rely on this phase having created it.
       tags: [privacy, browser]
 
     - name: Download Tor Browser
-      get_url:
-        url: "https://www.torproject.org/dist/torbrowser/{{ tor_browser_version }}/tor-browser-linux-x86_64-{{ tor_browser_version }}.tar.xz"
-        dest: /tmp/tor-browser.tar.xz
-        mode: '0644'
-        checksum: "sha256:{{ tor_browser_checksum.stdout }}"
-      environment: "{{ tor_download_env }}"
+      command:
+        argv:
+          - /usr/local/bin/tor-fetch
+          - "--mode=0644"
+          - "--sha256={{ tor_browser_checksum.stdout }}"
+          - "https://www.torproject.org/dist/torbrowser/{{ tor_browser_version }}/tor-browser-linux-x86_64-{{ tor_browser_version }}.tar.xz"
+          - /tmp/tor-browser.tar.xz
+      changed_when: tails_download.stdout | default('') == 'changed'
       when: not tor_browser_check.stat.exists
       tags: [privacy, browser]
       register: tails_download
@@ -1163,7 +1290,7 @@ echo ""
           - ""
           - "Tor Service: {{ tor_status.status.ActiveState }}"
           - "Tor SOCKS Proxy: 127.0.0.1:{{ tor_socks_port }}"
-          - "Tor HTTP tunnel (playbook downloads): 127.0.0.1:{{ tor_http_tunnel_port }}"
+          - "Tor HTTP tunnel (cosign): 127.0.0.1:{{ tor_http_tunnel_port }}"
           - "Tor test result: {{ tor_test.stdout }}"
           - ""
           - "I2P Service: {{ i2pd_status.status.ActiveState }}"
@@ -1201,7 +1328,8 @@ keepassxc
 
 **Tor daemon:**
 - SOCKS proxy on port {{ tor_socks_port }}
-- HTTP tunnel on port {{ tor_http_tunnel_port }}, for the playbook's downloads
+- HTTP tunnel on port {{ tor_http_tunnel_port }}, for programs that cannot use SOCKS
+- Playbook downloads: =tor-fetch=; watch one with =journalctl -t tor-fetch -f=
 - Used by application wrappers (git, SSH, etc.)
 - Test: `curl --socks5 127.0.0.1:{{ tor_socks_port }} https://check.torproject.org/api/ip`
 

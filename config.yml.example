@@ -28,7 +28,7 @@
 # Note: getmonero.org hashes.txt only covers the current release, so fresh
 # installs can only hash-verify the latest version.
 monerod_version: "v0.18.5.0"
-p2pool_version: "v4.16"
+p2pool_version: "v4.18.1"
 xmrig_version: "v6.25.0"
 # XMRig tags are unsigned, so the build is pinned to this exact commit and
 # fails closed if the tag no longer points at it. Change both lines together;

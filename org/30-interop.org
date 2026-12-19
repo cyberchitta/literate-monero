@@ -155,33 +155,42 @@ a partially-downloaded or tampered file.
       tags: [interop]
 
     - name: Download Foundry release archive
-      get_url:
-        url: "{{ foundry_release_base }}/{{ foundry_tarball }}"
-        dest: /tmp/foundry.tar.gz
-        mode: '0644'
-      environment: "{{ tor_download_env }}"
+      command:
+        argv:
+          - /usr/local/bin/tor-fetch
+          - "--mode=0644"
+          - "{{ foundry_release_base }}/{{ foundry_tarball }}"
+          - /tmp/foundry.tar.gz
+      register: tor_fetch_result
+      changed_when: tor_fetch_result.stdout | default('') == 'changed'
       when:
         - cast_enabled | bool
         - not cast_version_exists.stat.exists
       tags: [interop]
 
     - name: Download Foundry SHA-256 file
-      get_url:
-        url: "{{ foundry_release_base }}/{{ foundry_sha_file }}"
-        dest: /tmp/foundry.sha256
-        mode: '0644'
-      environment: "{{ tor_download_env }}"
+      command:
+        argv:
+          - /usr/local/bin/tor-fetch
+          - "--mode=0644"
+          - "{{ foundry_release_base }}/{{ foundry_sha_file }}"
+          - /tmp/foundry.sha256
+      register: tor_fetch_result
+      changed_when: tor_fetch_result.stdout | default('') == 'changed'
       when:
         - cast_enabled | bool
         - not cast_version_exists.stat.exists
       tags: [interop]
 
     - name: Download Foundry Sigstore bundle
-      get_url:
-        url: "{{ foundry_release_base }}/{{ foundry_sigstore_file }}"
-        dest: /tmp/foundry.sigstore.json
-        mode: '0644'
-      environment: "{{ tor_download_env }}"
+      command:
+        argv:
+          - /usr/local/bin/tor-fetch
+          - "--mode=0644"
+          - "{{ foundry_release_base }}/{{ foundry_sigstore_file }}"
+          - /tmp/foundry.sigstore.json
+      register: tor_fetch_result
+      changed_when: tor_fetch_result.stdout | default('') == 'changed'
       when:
         - cast_enabled | bool
         - not cast_version_exists.stat.exists
@@ -1558,15 +1567,18 @@ belt-and-braces against an IP leak, even though Mullvad is already the only exit
       when: rabby_enabled | bool
       tags: [interop]
 
-    # get_url verifies the pinned sha256 itself and refuses to keep a mismatched
+    # tor-fetch verifies the pinned sha256 itself and refuses to keep a mismatched
     # file — the download fails closed. This pin is the whole chain of trust.
     - name: Download and verify Rabby release zip (pinned sha256)
-      get_url:
-        url: "{{ rabby_release_base }}/{{ rabby_zip_name }}"
-        dest: /tmp/rabby.zip
-        mode: '0644'
-        checksum: "sha256:{{ rabby_sha256 }}"
-      environment: "{{ tor_download_env }}"
+      command:
+        argv:
+          - /usr/local/bin/tor-fetch
+          - "--mode=0644"
+          - "--sha256={{ rabby_sha256 }}"
+          - "{{ rabby_release_base }}/{{ rabby_zip_name }}"
+          - /tmp/rabby.zip
+      register: tor_fetch_result
+      changed_when: tor_fetch_result.stdout | default('') == 'changed'
       when:
         - rabby_enabled | bool
         - not rabby_src_exists.stat.exists

@@ -1231,7 +1231,7 @@ echo "  Current: $CURRENT_VERSION"
 echo "  Latest:  $LATEST_VERSION"
 echo ""
 echo -e "${BLUE}Downloading $LATEST_VERSION to compute its hash...${NC}"
-tor_curl -L -o "$TMP_ZIP" "$ZIP_URL"
+/usr/local/bin/tor-fetch "$ZIP_URL" "$TMP_ZIP" >/dev/null
 COMPUTED_HASH=$(sha256sum "$TMP_ZIP" | awk '{print $1}')
 rm -f "$TMP_ZIP"
 
