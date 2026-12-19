@@ -402,6 +402,7 @@ limit-rate-down={{ monerod_limit_rate_down }}
 #
 # I2P configuration (command-line only):
 # - Transaction broadcast: --tx-proxy i2p,127.0.0.1:4447 (i2pd's SOCKS proxy)
+# - Broadcast fallback: --tx-proxy tor,127.0.0.1:{{ tor_socks_port }}
 # - P2P inbound: --anonymous-inbound <i2p-address>,127.0.0.1:18085,128
 #
 # Block known spy nodes (MRL recommended)
@@ -517,8 +518,9 @@ injection if the file were ever tampered with).
 
 =--tx-proxy= takes a SOCKS proxy, so it points at i2pd's SOCKS port (4447), not
 its SAM bridge (7656). With the wrong port monerod still starts and syncs, but
-never gets an outgoing I2P peer, and holds every transaction submitted to it
-instead of broadcasting it. The system check looks for a working connection.
+never gets an outgoing I2P peer. The second =--tx-proxy= adds Tor, used when I2P
+has no peers. With neither, monerod holds every transaction submitted to it
+instead of broadcasting it. The system check looks for working connections.
 
 #+begin_src bash :tangle ../configs/templates/monerod-launch.sh.j2
 #!/bin/bash
@@ -534,6 +536,7 @@ fi
 exec {{ monerod_install_dir }}/monerod \
   --config-file /etc/monerod.conf \
   --tx-proxy i2p,127.0.0.1:4447 \
+  --tx-proxy tor,127.0.0.1:{{ tor_socks_port }} \
   --anonymous-inbound "${ADDR},127.0.0.1:18085,128" \
   --non-interactive
 #+end_src
@@ -852,7 +855,7 @@ initial verified download).
           - ""
           - "Privacy configuration:"
           - "  I2P address: Fetched dynamically at startup"
-          - "  Transaction broadcast: I2P only (held while I2P is down)"
+          - "  Transaction broadcast: I2P, or Tor when I2P has no peers (never clearnet)"
           - "  Blockchain sync: Clearnet (sybil protection)"
           - "  Spy node protection: Ban list enabled ({{ ban_list_lines.stdout }} entries)"
           - ""
@@ -915,7 +918,7 @@ The ban list blocks known spy nodes that attempt to link IP addresses to transac
 
 ** Network Privacy
 
-Monero uses defense-in-depth: blockchain sync on clearnet, transactions via I2P only, P2P via I2P hidden service. If I2P is down, monerod holds transactions until an I2P peer connects; it does not fall back to clearnet. There is deliberately no Tor fallback: it would add a second path to maintain and could hide a broken I2P, to save only a delay.
+Monero uses defense-in-depth: blockchain sync on clearnet, transactions via I2P with Tor as fallback, P2P via I2P hidden service. If both are down, monerod holds transactions until a peer connects; it does not fall back to clearnet. The fallback is there for payments with a deadline: Haveno's wallet sends through this node, and a trade cannot wait for I2P to recover. The system check reports I2P and Tor peers separately, so the fallback cannot hide a broken I2P.
 
 See Appendix F: Threat Models for detailed architecture rationale.
 

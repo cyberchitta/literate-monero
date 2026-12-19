@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
+- **Transactions fall back to Tor** when monerod has no I2P peers, so a payment with a deadline does not wait for I2P
 - **Updates go through Tor**: version checks, downloads and the weekly check no longer touch clearnet, with no clearnet fallback
 - **Update scripts**: keep the checkout and `config.yml` owned by its user, refuse malformed version strings, and never install a "latest" release that sorts below the current pin
 - **Playbook downloads go through Tor**: every release download and the ban-list update, with no clearnet fallback. A download that stays slow is dropped and resumed on a new Tor path (`tor-fetch`). Deploy the privacy phase first, since it installs that script. System packages (pacman) and `bootstrap.sh` still use clearnet
@@ -33,7 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
-- Monerod sends transactions through i2pd's SOCKS port (4447); it was pointed at the SAM bridge (7656), so it never had an outgoing I2P peer and held transactions instead of broadcasting them. The system check now looks for a live I2P peer
+- Monerod sends transactions through i2pd's SOCKS port (4447); it was pointed at the SAM bridge (7656), so it never had an outgoing I2P peer and held transactions instead of broadcasting them. The system check now looks for live I2P and Tor peers
 - `cast` signature checks run offline against a pinned Sigstore root (`keys/sigstore-trusted-root.json`); fetching it at run time failed over Tor
 - Haveno release tags with a `v` prefix or a `-release` suffix (upstream changed format at v1.10.0-reto and v1.14.0-reto-release)
 - Security audit fixes: sandbox secret overlays, Tor DNS for git/SSH proxies, ban-list signature check, restore-path whitelist, MSR access gating, pinned yay AUR commit, and a low-severity hardening batch

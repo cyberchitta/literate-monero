@@ -228,19 +228,28 @@ else
   check_warn "Monerod missing I2P configuration"
 fi
 
-# Check that monerod has an outgoing I2P peer; without one it holds
-# transactions instead of broadcasting them. The SOCKS reply alone is 8 bytes,
-# so more than 100 received means a peer answered through the tunnel.
-I2P_PEERS=$(ss -OHtnip state established '( dport = :4447 )' 2>/dev/null |
-  awk '/"monerod"/ && match($0, /bytes_received:[0-9]+/) {
-         if (substr($0, RSTART + 15, RLENGTH - 15) + 0 > 100) n++
-       }
-       END { print n + 0 }') || I2P_PEERS=0
-if [ "$I2P_PEERS" -gt 0 ]; then
-  check_pass "Monerod has $I2P_PEERS outgoing I2P peer(s)"
-else
-  check_warn "Monerod has no outgoing I2P peers; transactions are held until it does (can take several minutes after a restart)"
-fi
+# monerod_peers SOCKS_PORT: how many outgoing peers monerod has through that
+# proxy. The SOCKS reply alone is 8 bytes, so more than 100 received means a
+# peer answered through the tunnel.
+monerod_peers() {
+  ss -OHtnip state established "( dport = :$1 )" 2>/dev/null |
+    awk '/"monerod"/ && match($0, /bytes_received:[0-9]+/) {
+           if (substr($0, RSTART + 15, RLENGTH - 15) + 0 > 100) n++
+         }
+         END { print n + 0 }' || true
+}
+
+# Without a peer on either network, monerod holds transactions instead of
+# broadcasting them. Report each, so that Tor cannot hide a broken I2P.
+for NET in "I2P 4447" "Tor {{ tor_socks_port }}"; do
+  read -r NET_NAME NET_PORT <<<"$NET"
+  PEERS=$(monerod_peers "$NET_PORT")
+  if [ "${PEERS:-0}" -gt 0 ]; then
+    check_pass "Monerod has $PEERS outgoing $NET_NAME peer(s)"
+  else
+    check_warn "Monerod has no outgoing $NET_NAME peers (can take several minutes after a restart)"
+  fi
+done
 
 # Check anonymous-inbound
 if ps -o args= -C monerod 2>/dev/null | grep -q -- "anonymous-inbound"; then

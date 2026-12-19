@@ -10,7 +10,7 @@ All network routing infrastructure is established here. Application-specific wra
 
 **Network privacy model:**
 - Web browsing: Tor Browser (fingerprint resistance)
-- Monero node: I2P (configured in monerod phase)
+- Monero node: I2P, with Tor as fallback (configured in monerod phase)
 - Application wrappers: Use Tor SOCKS proxy (Phase 4)
 
 **Note on account management:** For high-security operations (crypto wallets, account registration), use hardware wallet + Tor Browser. Future documentation will cover hardware wallet setup.
@@ -1334,7 +1334,7 @@ keepassxc
 - Test: `i2p-status.sh`
 
 **Monero node routing:**
-- Transaction broadcast: I2P only; held until an I2P peer connects, never sent over clearnet
+- Transaction broadcast: I2P, or Tor when I2P has no peers; held if both are down, never sent over clearnet
 - P2P connections: I2P hidden service
 - Blockchain sync: Clearnet (sybil protection)
 
