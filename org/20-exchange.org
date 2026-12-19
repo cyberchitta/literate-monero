@@ -133,6 +133,7 @@ trusts a partially-downloaded or tampered file.
         url: "https://github.com/retoaccess1/haveno-reto/releases/download/{{ haveno_version }}/{{ haveno_appimage_name }}"
         dest: /tmp/haveno.AppImage
         mode: '0644'
+      environment: "{{ tor_download_env }}"
       when:
         - haveno_enabled | bool
         - not haveno_version_exists.stat.exists
@@ -143,6 +144,7 @@ trusts a partially-downloaded or tampered file.
         url: "https://github.com/retoaccess1/haveno-reto/releases/download/{{ haveno_version }}/{{ haveno_release }}.hashes"
         dest: /tmp/haveno.hashes
         mode: '0644'
+      environment: "{{ tor_download_env }}"
       when:
         - haveno_enabled | bool
         - not haveno_version_exists.stat.exists
@@ -153,6 +155,7 @@ trusts a partially-downloaded or tampered file.
         url: "https://github.com/retoaccess1/haveno-reto/releases/download/{{ haveno_version }}/{{ haveno_release }}.hashes.sig"
         dest: /tmp/haveno.hashes.sig
         mode: '0644'
+      environment: "{{ tor_download_env }}"
       when:
         - haveno_enabled | bool
         - not haveno_version_exists.stat.exists

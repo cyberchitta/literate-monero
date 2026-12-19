@@ -449,6 +449,7 @@ the key pinned in =keys/schernykh.asc= (see =keys/README.md=).
         url: "https://github.com/SChernykh/p2pool/releases/download/{{ p2pool_version }}/p2pool-{{ p2pool_version }}-linux-x64.tar.gz"
         dest: /tmp/p2pool.tar.gz
         mode: '0644'
+      environment: "{{ tor_download_env }}"
       when: not p2pool_version_exists.stat.exists
       register: p2pool_download
       tags: [mining, p2pool]
@@ -458,6 +459,7 @@ the key pinned in =keys/schernykh.asc= (see =keys/README.md=).
         url: "https://github.com/SChernykh/p2pool/releases/download/{{ p2pool_version }}/sha256sums.txt.asc"
         dest: /tmp/p2pool-sha256sums.txt.asc
         mode: '0644'
+      environment: "{{ tor_download_env }}"
       when: not p2pool_version_exists.stat.exists
       tags: [mining, p2pool]
 

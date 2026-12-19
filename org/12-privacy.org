@@ -49,6 +49,9 @@ Tor Browser version is configurable in config.yml. Check https://www.torproject.
 SOCKSPort {{ tor_socks_port }}
 SOCKSPolicy accept 127.0.0.1
 
+# HTTP CONNECT proxy for the playbook's downloads (get_url cannot use SOCKS)
+HTTPTunnelPort 127.0.0.1:{{ tor_http_tunnel_port }}
+
 # DNS
 DNSPort {{ tor_dns_port }}
 
@@ -143,6 +146,30 @@ ExitPolicyRejectPrivate 1
         name: tor
         enabled: yes
         state: started
+      tags: [privacy, tor]
+#+end_src
+
+*** Wait for Tor
+
+Every download in this playbook, starting with Tor Browser below, goes through
+Tor's HTTP tunnel. A changed =torrc= would normally restart Tor only at the end
+of the run, so restart it now, then wait until it has built a circuit.
+
+#+begin_src yaml :tangle ../ansible/fragments/12-privacy.yml
+    - name: Apply a changed Tor configuration now
+      meta: flush_handlers
+      tags: [privacy, tor]
+
+    - name: Wait until Tor's HTTP tunnel reaches the internet
+      command: >
+        curl -fsS --max-time 30
+        --proxy http://127.0.0.1:{{ tor_http_tunnel_port }}
+        https://check.torproject.org/api/ip
+      register: tor_tunnel_ready
+      until: tor_tunnel_ready.rc == 0 and '"IsTor":true' in tor_tunnel_ready.stdout
+      retries: 12
+      delay: 10
+      changed_when: false
       tags: [privacy, tor]
 #+end_src
 
@@ -392,6 +419,7 @@ same keyring and rely on this phase having created it.
         url: "https://dist.torproject.org/torbrowser/{{ tor_browser_version }}/sha256sums-signed-build.txt"
         dest: /tmp/tor-browser-checksums.txt
         mode: '0644'
+      environment: "{{ tor_download_env }}"
       when: not tor_browser_check.stat.exists
       tags: [privacy, browser]
 
@@ -400,6 +428,7 @@ same keyring and rely on this phase having created it.
         url: "https://dist.torproject.org/torbrowser/{{ tor_browser_version }}/sha256sums-signed-build.txt.asc"
         dest: /tmp/tor-browser-checksums.txt.asc
         mode: '0644'
+      environment: "{{ tor_download_env }}"
       when: not tor_browser_check.stat.exists
       tags: [privacy, browser]
 
@@ -435,6 +464,7 @@ same keyring and rely on this phase having created it.
         dest: /tmp/tor-browser.tar.xz
         mode: '0644'
         checksum: "sha256:{{ tor_browser_checksum.stdout }}"
+      environment: "{{ tor_download_env }}"
       when: not tor_browser_check.stat.exists
       tags: [privacy, browser]
       register: tails_download
@@ -1133,6 +1163,7 @@ echo ""
           - ""
           - "Tor Service: {{ tor_status.status.ActiveState }}"
           - "Tor SOCKS Proxy: 127.0.0.1:{{ tor_socks_port }}"
+          - "Tor HTTP tunnel (playbook downloads): 127.0.0.1:{{ tor_http_tunnel_port }}"
           - "Tor test result: {{ tor_test.stdout }}"
           - ""
           - "I2P Service: {{ i2pd_status.status.ActiveState }}"
@@ -1170,6 +1201,7 @@ keepassxc
 
 **Tor daemon:**
 - SOCKS proxy on port {{ tor_socks_port }}
+- HTTP tunnel on port {{ tor_http_tunnel_port }}, for the playbook's downloads
 - Used by application wrappers (git, SSH, etc.)
 - Test: `curl --socks5 127.0.0.1:{{ tor_socks_port }} https://check.torproject.org/api/ip`
 

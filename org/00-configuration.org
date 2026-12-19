@@ -61,6 +61,18 @@ system_version: "{{ lookup('file', '../VERSION') | trim }}"
 # Tor SOCKS proxy port
 tor_socks_port: 9050
 
+# Tor HTTP CONNECT proxy port, for programs that cannot use SOCKS
+tor_http_tunnel_port: 9052
+
+# Set as `environment:` on every task that downloads from the internet.
+# Ansible's get_url cannot use a SOCKS proxy, so it goes through Tor's HTTP
+# tunnel. If Tor is down the download fails; it never falls back to clearnet.
+# The tunnel only does CONNECT, so a plain http:// URL fails too.
+tor_download_env:
+  http_proxy: "http://127.0.0.1:{{ tor_http_tunnel_port }}"
+  https_proxy: "http://127.0.0.1:{{ tor_http_tunnel_port }}"
+  no_proxy: ""
+
 # Tor control port
 tor_control_port: 9051
 

@@ -159,6 +159,7 @@ a partially-downloaded or tampered file.
         url: "{{ foundry_release_base }}/{{ foundry_tarball }}"
         dest: /tmp/foundry.tar.gz
         mode: '0644'
+      environment: "{{ tor_download_env }}"
       when:
         - cast_enabled | bool
         - not cast_version_exists.stat.exists
@@ -169,6 +170,7 @@ a partially-downloaded or tampered file.
         url: "{{ foundry_release_base }}/{{ foundry_sha_file }}"
         dest: /tmp/foundry.sha256
         mode: '0644'
+      environment: "{{ tor_download_env }}"
       when:
         - cast_enabled | bool
         - not cast_version_exists.stat.exists
@@ -179,6 +181,7 @@ a partially-downloaded or tampered file.
         url: "{{ foundry_release_base }}/{{ foundry_sigstore_file }}"
         dest: /tmp/foundry.sigstore.json
         mode: '0644'
+      environment: "{{ tor_download_env }}"
       when:
         - cast_enabled | bool
         - not cast_version_exists.stat.exists
@@ -244,6 +247,7 @@ a partially-downloaded or tampered file.
         --certificate-identity {{ foundry_cosign_identity }}
         --certificate-oidc-issuer {{ foundry_cosign_issuer }}
         /tmp/foundry.tar.gz
+      environment: "{{ tor_download_env }}"  # cosign may fetch its trust root
       changed_when: false
       when:
         - cast_enabled | bool
@@ -1562,6 +1566,7 @@ belt-and-braces against an IP leak, even though Mullvad is already the only exit
         dest: /tmp/rabby.zip
         mode: '0644'
         checksum: "sha256:{{ rabby_sha256 }}"
+      environment: "{{ tor_download_env }}"
       when:
         - rabby_enabled | bool
         - not rabby_src_exists.stat.exists

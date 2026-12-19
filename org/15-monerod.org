@@ -59,6 +59,7 @@ list too.
         url: "https://downloads.getmonero.org/cli/monero-linux-x64-{{ monerod_version }}.tar.bz2"
         dest: /tmp/monero.tar.bz2
         mode: '0644'
+      environment: "{{ tor_download_env }}"
       when: not monerod_version_exists.stat.exists
       register: monero_download
       tags: [monerod]
@@ -68,6 +69,7 @@ list too.
         url: "https://www.getmonero.org/downloads/hashes.txt"
         dest: /tmp/monero-hashes.txt
         mode: '0644'
+      environment: "{{ tor_download_env }}"
       when: not monerod_version_exists.stat.exists
       tags: [monerod]
 
@@ -724,8 +726,13 @@ TMP_DIR=$(mktemp -d)
 trap 'rm -rf "$TMP_DIR"' EXIT
 TEMP_FILE="$TMP_DIR/ban_list.txt"
 
-curl -fsS "$BAN_LIST_URL" -o "$TEMP_FILE"
-curl -fsS "$SIG_URL" -o "$TMP_DIR/boog900.sig"
+# Over Tor, with no clearnet fallback. Not update-lib.sh's tor_curl: this script
+# also does the initial install, before the updates phase has deployed that file.
+tor_curl() {
+  curl -fsS --max-time 60 --retry 2 --proxy "socks5h://127.0.0.1:{{ tor_socks_port }}" "$@"
+}
+tor_curl "$BAN_LIST_URL" -o "$TEMP_FILE"
+tor_curl "$SIG_URL" -o "$TMP_DIR/boog900.sig"
 
 if ! gpg --homedir "$GPG_HOME" --verify "$TMP_DIR/boog900.sig" "$TEMP_FILE" 2>/dev/null; then
   echo "ERROR: ban list signature verification failed" >&2
