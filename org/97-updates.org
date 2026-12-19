@@ -264,6 +264,14 @@ XMRIG_CURRENT=$(get_current_version "xmrig")
 XMRIG_CHECK=$(get_latest_release "xmrig/xmrig" "$XMRIG_CURRENT")
 IFS='|' read -r XMRIG_STATUS XMRIG_LATEST XMRIG_URL <<< "$XMRIG_CHECK"
 
+# Check Feather Wallet
+FEATHER_CURRENT=$(get_current_version "feather")
+if [ -n "$FEATHER_CURRENT" ]; then
+    echo -e "${YELLOW}Checking Feather...${NC}"
+    FEATHER_CHECK=$(get_latest_release "feather-wallet/feather" "$FEATHER_CURRENT")
+    IFS='|' read -r FEATHER_STATUS FEATHER_LATEST FEATHER_URL <<< "$FEATHER_CHECK"
+fi
+
 # Check Haveno (RetoSwap) - only if the exchange phase is enabled
 HAVENO_CURRENT=$(get_current_version "haveno")
 if [ -n "$HAVENO_CURRENT" ]; then
@@ -334,6 +342,18 @@ else
     printf "%-15s %-20s ${RED}%-20s${NC} ${RED}%-10s${NC}\n" "XMRig" "$XMRIG_CURRENT" "unknown" "ERROR"
 fi
 
+# Feather
+if [ -n "$FEATHER_CURRENT" ]; then
+    if [ "$FEATHER_STATUS" = "available" ]; then
+        printf "%-15s %-20s ${GREEN}%-20s${NC} ${YELLOW}%-10s${NC}\n" "Feather" "$FEATHER_CURRENT" "$FEATHER_LATEST" "UPDATE"
+        echo "  Release: $FEATHER_URL"
+    elif [ "$FEATHER_STATUS" = "up-to-date" ]; then
+        printf "%-15s %-20s ${GREEN}%-20s${NC} ${GREEN}%-10s${NC}\n" "Feather" "$FEATHER_CURRENT" "$FEATHER_LATEST" "CURRENT"
+    else
+        printf "%-15s %-20s ${RED}%-20s${NC} ${RED}%-10s${NC}\n" "Feather" "$FEATHER_CURRENT" "unknown" "ERROR"
+    fi
+fi
+
 # Haveno (only shown when the exchange phase is configured)
 if [ -n "$HAVENO_CURRENT" ]; then
     if [ "$HAVENO_STATUS" = "available" ]; then
@@ -376,6 +396,7 @@ echo "To update a component:"
 echo "  sudo update-monerod.sh   # Update Monerod"
 echo "  sudo update-p2pool.sh    # Update P2Pool"
 echo "  sudo update-xmrig.sh     # Update XMRig"
+echo "  sudo update-feather.sh   # Update Feather Wallet"
 if [ -n "$HAVENO_CURRENT" ]; then
 echo "  sudo update-haveno.sh    # Update Haveno (RetoSwap)"
 fi
@@ -390,6 +411,7 @@ echo "To rollback after update:"
 echo "  sudo rollback-monerod.sh  # Rollback Monerod"
 echo "  sudo rollback-p2pool.sh   # Rollback P2Pool"
 echo "  sudo rollback-xmrig.sh    # Rollback XMRig"
+echo "  sudo rollback-feather.sh  # Rollback Feather Wallet"
 if [ -n "$HAVENO_CURRENT" ]; then
 echo "  sudo rollback-haveno.sh   # Rollback Haveno (RetoSwap)"
 fi
@@ -1024,6 +1046,158 @@ echo "  haveno-sandboxed"
 echo ""
 echo "Rollback if needed:"
 echo "  sudo rollback-haveno.sh"
+echo ""
+
+# Clean up backup config after successful update
+rm -f "$BACKUP_CONFIG"
+#+end_src
+
+** Update Feather Script
+
+Feather is a GUI app with no service, so this follows the Haveno updater. An
+install that predates versioned directories (a plain =/opt/feather=) is moved to
+=/opt/feather-unversioned= by the playbook once the new release is verified.
+
+#+begin_src bash :tangle ../configs/templates/update-feather.sh.j2
+#!/bin/bash
+# Update Feather to the latest release
+# Safe atomic update (symlink switch) with automatic rollback on failure.
+# No systemd service: health is verified by AppImage/symlink presence.
+
+set -euo pipefail
+
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+NC='\033[0m'
+
+source /usr/local/lib/literate-monero/update-lib.sh
+
+
+# Check if running as root
+if [ "$EUID" -ne 0 ]; then
+    echo -e "${RED}Error: Must run as root${NC}"
+    exit 1
+fi
+
+if [ ! -e /opt/feather ]; then
+    echo -e "${RED}Feather is not installed.${NC}"
+    echo "Install it first: ansible-playbook playbook.yml --tags wallet -K"
+    exit 1
+fi
+
+# Get current version
+CURRENT_VERSION=$(grep "^feather_version:" "$CONFIG_FILE" | awk '{print $2}' | tr -d '"')
+
+# Get latest version from GitHub
+echo -e "${BLUE}Checking for latest Feather release...${NC}"
+LATEST_VERSION=$(latest_release_tag "feather-wallet/feather" || true)
+
+if [ -z "$LATEST_VERSION" ]; then
+    echo -e "${RED}Error: Could not determine latest version${NC}"
+    exit 1
+fi
+
+if ! valid_version "$LATEST_VERSION"; then
+    echo -e "${RED}Error: unexpected version string from GitHub: $LATEST_VERSION${NC}"
+    exit 1
+fi
+
+CURRENT_DIR="/opt/feather-$CURRENT_VERSION"
+LATEST_DIR="/opt/feather-$LATEST_VERSION"
+
+# Put /opt/feather back on the outgoing version, if that has a versioned dir.
+restore_link() {
+    if [ -d "$CURRENT_DIR" ]; then
+        ln -sfnT "$CURRENT_DIR" /opt/feather
+    fi
+}
+
+if ! version_newer "$LATEST_VERSION" "$CURRENT_VERSION"; then
+    echo -e "${GREEN}Already up to date: $CURRENT_VERSION (latest release: $LATEST_VERSION)${NC}"
+    exit 0
+fi
+
+echo ""
+echo -e "${YELLOW}Update Available:${NC}"
+echo "  Current: $CURRENT_VERSION"
+echo "  Latest:  $LATEST_VERSION"
+echo ""
+echo -e "${YELLOW}WARNING: Close Feather first, and have your seed written down:${NC}"
+echo -e "${YELLOW}an older version may not open a wallet the new one has saved.${NC}"
+echo ""
+read -p "Proceed with update? (y/N) " -n 1 -r
+echo
+if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+    echo "Update cancelled"
+    exit 0
+fi
+
+echo ""
+echo -e "${BLUE}=== Starting Feather Update ===${NC}"
+
+# Record the outgoing release so rollback-feather.sh can restore its config
+record_release "feather-$CURRENT_VERSION" feather_version
+
+# Backup current config
+echo "Backing up config.yml..."
+backup_config
+
+# Update version in config.yml
+echo "Updating config.yml to $LATEST_VERSION..."
+set_config feather_version "$LATEST_VERSION"
+
+# Re-tangle org files
+echo "Re-tangling org files..."
+if ! retangle; then
+    echo -e "${RED}✗ Re-tangling failed${NC}"
+    restore_config
+    exit 1
+fi
+
+# Run Ansible to download + verify + install the new AppImage
+echo "Running Ansible playbook (downloads + verifies the new AppImage)..."
+cd "$REPO_DIR/ansible"
+if ansible-playbook playbook.yml --tags feather -v; then
+    echo -e "${GREEN}✓ Ansible playbook completed successfully${NC}"
+else
+    echo -e "${RED}✗ Ansible playbook failed${NC}"
+    echo "Rolling back to $CURRENT_VERSION..."
+    restore_config
+    restore_link
+    exit 1
+fi
+
+# No service to check: verify the symlink points at the new versioned dir and
+# a verified AppImage is present and executable.
+echo "Verifying installation..."
+if [ "$(readlink -f /opt/feather)" = "$LATEST_DIR" ] \
+   && [ -x /opt/feather/feather.AppImage ]; then
+    echo -e "${GREEN}✓ Feather ${LATEST_VERSION} installed and verified${NC}"
+else
+    echo -e "${RED}✗ Feather AppImage/symlink not in place after update${NC}"
+    echo "Rolling back to $CURRENT_VERSION..."
+    restore_config
+    restore_link
+    exit 1
+fi
+
+echo ""
+echo -e "${GREEN}=== Feather Update Complete ===${NC}"
+echo "  Updated: $CURRENT_VERSION → $LATEST_VERSION"
+if [ -d "$CURRENT_DIR" ]; then
+    echo "  Old version kept at: $CURRENT_DIR"
+elif [ -d /opt/feather-unversioned ]; then
+    echo "  Old version kept at: /opt/feather-unversioned (not signature-checked)"
+fi
+echo "  Current version at: /opt/feather → $LATEST_DIR"
+echo ""
+echo "Launch:"
+echo "  feather"
+echo ""
+echo "Rollback if needed:"
+echo "  sudo rollback-feather.sh"
 echo ""
 
 # Clean up backup config after successful update
@@ -1762,6 +1936,108 @@ echo "  haveno-sandboxed"
 echo ""
 #+end_src
 
+** Rollback Feather Script
+
+#+begin_src bash :tangle ../configs/templates/rollback-feather.sh.j2
+#!/bin/bash
+# Rollback Feather to a previous version
+# No systemd service: this just repoints /opt/feather to an older versioned dir.
+
+set -euo pipefail
+
+source /usr/local/lib/literate-monero/update-lib.sh
+
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+NC='\033[0m'
+
+# Check if running as root
+if [ "$EUID" -ne 0 ]; then
+    echo -e "${RED}Error: Must run as root${NC}"
+    exit 1
+fi
+
+echo -e "${BLUE}=== Feather Rollback ===${NC}"
+echo ""
+
+if [ -d /opt/feather ] && [ ! -L /opt/feather ]; then
+    echo -e "${RED}/opt/feather is a plain directory, not a versioned install.${NC}"
+    echo "Run update-feather.sh first."
+    exit 1
+fi
+
+# List available versions
+echo "Available Feather versions:"
+VERSIONS=()
+INDEX=1
+for dir in /opt/feather-[0-9]*; do
+    if [ -d "$dir" ]; then
+        VERSION=$(basename "$dir" | sed 's/feather-//')
+        VERSIONS+=("$VERSION")
+
+        # Check if this is current version
+        CURRENT=$(readlink -f /opt/feather 2>/dev/null | xargs basename 2>/dev/null | sed 's/feather-//')
+        if [ "$VERSION" = "$CURRENT" ]; then
+            echo "  $INDEX) $VERSION ${GREEN}(current)${NC}"
+        else
+            echo "  $INDEX) $VERSION"
+        fi
+        ((INDEX++))
+    fi
+done
+
+if [ {% raw %}${#VERSIONS[@]}{% endraw %} -eq 0 ]; then
+    echo -e "${RED}No Feather versions found in /opt${NC}"
+    exit 1
+fi
+
+echo ""
+echo -e "${YELLOW}Close Feather first. An older version may not open a wallet a newer one has saved.${NC}"
+read -p "Select version to rollback to (1-{% raw %}${#VERSIONS[@]}{% endraw %}): " SELECTION
+
+if ! [[ "$SELECTION" =~ ^[0-9]+$ ]] || [ "$SELECTION" -lt 1 ] || [ "$SELECTION" -gt {% raw %}${#VERSIONS[@]}{% endraw %} ]; then
+    echo -e "${RED}Invalid selection${NC}"
+    exit 1
+fi
+
+TARGET_VERSION="${VERSIONS[$((SELECTION-1))]}"
+
+echo ""
+echo -e "${YELLOW}Rolling back to: $TARGET_VERSION${NC}"
+read -p "Proceed? (y/N) " -n 1 -r
+echo
+if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+    echo "Rollback cancelled"
+    exit 0
+fi
+
+# Point config.yml at the target too, or the next playbook run re-upgrades
+rollback_config "${CURRENT:+feather-$CURRENT}" "feather-${TARGET_VERSION}" feather_version
+
+# Repoint symlink (no service to stop/start)
+echo "Updating symlink..."
+rm -f /opt/feather
+ln -s "/opt/feather-${TARGET_VERSION}" /opt/feather
+
+# Verify an AppImage is present under the target
+if ls /opt/feather/*.AppImage >/dev/null 2>&1; then
+    echo -e "${GREEN}✓ Feather now linked to: $TARGET_VERSION${NC}"
+else
+    echo -e "${RED}✗ No AppImage found under /opt/feather-${TARGET_VERSION}${NC}"
+    exit 1
+fi
+
+echo ""
+echo -e "${GREEN}=== Rollback Complete ===${NC}"
+echo "  Feather now at: $TARGET_VERSION"
+echo ""
+echo "Launch:"
+echo "  feather"
+echo ""
+#+end_src
+
 ** Rollback cast Script
 
 #+begin_src bash :tangle ../configs/templates/rollback-cast.sh.j2
@@ -1887,12 +2163,14 @@ echo ""
         - update-monerod.sh
         - update-p2pool.sh
         - update-xmrig.sh
+        - update-feather.sh
         - update-haveno.sh
         - update-cast.sh
         - update-rabby.sh
         - rollback-monerod.sh
         - rollback-p2pool.sh
         - rollback-xmrig.sh
+        - rollback-feather.sh
         - rollback-haveno.sh
         - rollback-cast.sh
       tags: [updates, scripts]
@@ -1938,6 +2216,7 @@ echo ""
           - "  sudo update-monerod.sh       # Update Monerod"
           - "  sudo update-p2pool.sh        # Update P2Pool"
           - "  sudo update-xmrig.sh         # Update XMRig"
+          - "  sudo update-feather.sh       # Update Feather Wallet"
           - "  sudo update-haveno.sh        # Update Haveno (RetoSwap, if enabled)"
           - "  sudo update-cast.sh          # Update cast (Foundry, if enabled)"
           - "  sudo update-rabby.sh         # Update Rabby (dapp fallback, if enabled)"
@@ -1946,6 +2225,7 @@ echo ""
           - "  sudo rollback-monerod.sh     # Rollback Monerod"
           - "  sudo rollback-p2pool.sh      # Rollback P2Pool"
           - "  sudo rollback-xmrig.sh       # Rollback XMRig"
+          - "  sudo rollback-feather.sh     # Rollback Feather Wallet"
           - "  sudo rollback-haveno.sh      # Rollback Haveno (RetoSwap, if enabled)"
           - "  sudo rollback-cast.sh        # Rollback cast (Foundry, if enabled)"
           - ""

@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **KeePassXC**: git credential storage
 - **Release records**: rollbacks now restore `config.yml` to the rolled-back version (and its XMRig commit pin), so the next playbook run no longer silently re-upgrades
 - **Checks**: `make check` (Ansible syntax-check, yamllint, shellcheck on templates rendered with real variables), `make check-drift` (do generated files match the org sources?), and `make docker-check` (both, in a Debian dev container with no network, for non-Linux hosts)
+- **Feather updates**: `update-feather.sh`, `rollback-feather.sh` and the update check cover Feather Wallet; each version is installed to its own directory after its signature is verified
 
 ### Changed
 

@@ -127,6 +127,11 @@ p2pool_data_dir: /var/lib/p2pool
 # XMRig installation directory (base path - version in config.yml)
 xmrig_install_dir: /opt/xmrig
 
+# Feather Wallet — desktop GUI app, one install dir per version
+feather_install_dir: /opt/feather
+feather_versioned_dir: "/opt/feather-{{ feather_version }}"
+feather_release_url: "https://github.com/feather-wallet/feather/releases/download/{{ feather_version }}/feather-{{ feather_version }}.AppImage"
+
 # Haveno (RetoSwap) exchange — desktop GUI app, off by default (haveno_enabled
 # in config.yml). Installed as the signed AppImage; run on demand under
 # bubblewrap, never as a service.
