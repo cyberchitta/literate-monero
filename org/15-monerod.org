@@ -840,7 +840,7 @@ initial verified download).
           - ""
           - "Privacy configuration:"
           - "  I2P address: Fetched dynamically at startup"
-          - "  Transaction broadcast: I2P (primary) + Tor (fallback)"
+          - "  Transaction broadcast: I2P only (held while I2P is down)"
           - "  Blockchain sync: Clearnet (sybil protection)"
           - "  Spy node protection: Ban list enabled ({{ ban_list_lines.stdout }} entries)"
           - ""
@@ -903,7 +903,7 @@ The ban list blocks known spy nodes that attempt to link IP addresses to transac
 
 ** Network Privacy
 
-Monero uses defense-in-depth: blockchain sync on clearnet, transactions via I2P primary + Tor fallback, P2P via I2P hidden service.
+Monero uses defense-in-depth: blockchain sync on clearnet, transactions via I2P only, P2P via I2P hidden service. If I2P is down, monerod holds transactions until an I2P peer connects; it does not fall back to clearnet. There is deliberately no Tor fallback: it would add a second path to maintain and could hide a broken I2P, to save only a delay.
 
 See Appendix F: Threat Models for detailed architecture rationale.
 

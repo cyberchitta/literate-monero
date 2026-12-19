@@ -10,7 +10,7 @@ All network routing infrastructure is established here. Application-specific wra
 
 **Network privacy model:**
 - Web browsing: Tor Browser (fingerprint resistance)
-- Monero node: I2P + Tor (configured in monerod phase)
+- Monero node: I2P (configured in monerod phase)
 - Application wrappers: Use Tor SOCKS proxy (Phase 4)
 
 **Note on account management:** For high-security operations (crypto wallets, account registration), use hardware wallet + Tor Browser. Future documentation will cover hardware wallet setup.
@@ -1174,12 +1174,12 @@ keepassxc
 - Test: `curl --socks5 127.0.0.1:{{ tor_socks_port }} https://check.torproject.org/api/ip`
 
 **I2P daemon:**
+- SOCKS proxy on port 4447, used by the Monero node to send transactions
 - SAM bridge on port 7656
-- Used by Monero node for P2P privacy
 - Test: `i2p-status.sh`
 
 **Monero node routing:**
-- Transaction broadcast: I2P primary, Tor fallback
+- Transaction broadcast: I2P only; held until an I2P peer connects, never sent over clearnet
 - P2P connections: I2P hidden service
 - Blockchain sync: Clearnet (sybil protection)
 

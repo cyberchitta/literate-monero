@@ -30,7 +30,7 @@ Cryptocurrency security depends on *you* understanding what runs on your machine
 
 ---
 
-Run your own Monero infrastructure with complete sovereignty—no trusted third parties, no custodial services, no remote APIs. Network-level anonymity via I2P + Tor ensures transactions cannot be linked to your IP address.
+Run your own Monero infrastructure with complete sovereignty—no trusted third parties, no custodial services, no remote APIs. Transactions are broadcast only over I2P, so they cannot be linked to your IP address.
 
 Monero is the anchor, but the broader aim is **sovereign, private crypto operations** in general: the same principles—self-hosting, sandboxing, Tor routing, no trusted third parties, full auditability—extend through opt-in, off-by-default phases beyond the node itself, including a Monero-native exchange and an interop tier for working with external chains. Monero signals the intent; it isn't a hard boundary.
 
